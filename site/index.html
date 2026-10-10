@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>altsvg</title>
+<meta name="description" content="Turn alt text into a same-size SVG placeholder: wrapped, fitted and accessible. 4.7 kB, zero dependencies, for Node, the browser and the command line.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;500;700&family=Atkinson+Hyperlegible+Next:wght@400;500;700;800&display=swap">
+<style>
+  /* Layout: a measuring sheet. Left-set type, one live ASCII "image" that keeps failing to load,
+     placeholders shown at their true pixel size on a dotted stage, dimensions labelled like a spec. */
+  :root {
+    --bg: #eef0ec;        /* placeholder-grey paper, faint green bias */
+    --surface: #f8f9f6;
+    --ink: #15181b;
+    --muted: #596067;
+    --line: #cdd2ca;
+    --accent: #2137e6;    /* text-selection cobalt: the colour of alt text in this page */
+    --accent-ink: #ffffff;
+    --dot: #c3c9bf;
+    --code-bg: #e4e7e1;
+    --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --step--1: 0.875rem;
+    --step-0: 1.0625rem;
+    --step-1: 1.3rem;
+    --step-2: clamp(1.7rem, 3vw, 2.3rem);
+    --step-3: clamp(2.5rem, 5.6vw, 4.5rem);
+    --radius: 6px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1113; --surface: #16191c; --ink: #e5e8e2; --muted: #9ba2a8; --line: #2b3035;
+      --accent: #8f9eff; --accent-ink: #0c0f22; --dot: #2a2f33; --code-bg: #1b1f22;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1113; --surface: #16191c; --ink: #e5e8e2; --muted: #9ba2a8; --line: #2b3035;
+    --accent: #8f9eff; --accent-ink: #0c0f22; --dot: #2a2f33; --code-bg: #1b1f22;
+    color-scheme: dark;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 var(--step-0)/1.6 var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+  img { max-width: 100%; }
+  a { color: inherit; text-underline-offset: 3px; }
+  a:hover { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  code, pre, kbd { font-family: var(--font-mono); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding-inline: 24px; }
+  @media (max-width: 480px) { .wrap { padding-inline: 16px; } }
+
+  .label {
+    font: 500 0.75rem/1.2 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---------- Nav ---------- */
+  .nav {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding-block: 20px;
+  }
+  .wordmark {
+    font: 700 1.15rem/1 var(--font-mono);
+    text-decoration: none;
+    display: inline-flex; align-items: center; gap: 2px;
+  }
+  .wordmark b { color: var(--accent); font-weight: 700; }
+  .nav ul { display: flex; gap: 22px; list-style: none; margin: 0; padding: 0; font-size: var(--step--1); }
+  .nav ul a { text-decoration: none; color: var(--muted); }
+  .nav ul a:hover { color: var(--ink); }
+  @media (max-width: 640px) { .nav ul li.opt { display: none; } }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 56px;
+    align-items: center;
+    padding-block: 40px 56px;
+  }
+  @media (max-width: 940px) { .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-block: 16px 40px; } }
+  .hero h1 {
+    font-size: var(--step-3);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+    margin: 14px 0 20px;
+    text-wrap: balance;
+  }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero .lede { font-size: var(--step-1); line-height: 1.5; color: var(--muted); max-width: 34ch; margin: 0 0 28px; }
+  .hero .lede strong { color: var(--ink); font-weight: 500; }
+
+  .install {
+    display: flex; align-items: stretch;
+    border: 1px solid var(--ink);
+    border-radius: var(--radius);
+    background: var(--surface);
+    width: fit-content; max-width: 100%;
+    font: 500 1rem/1 var(--font-mono);
+  }
+  .install code { padding: 14px 16px; white-space: nowrap; overflow-x: auto; }
+  .install code::before { content: "$ "; color: var(--muted); }
+  .btn {
+    font: 500 var(--step--1)/1 var(--font-mono);
+    border: 0; cursor: pointer;
+    background: var(--ink); color: var(--bg);
+    padding: 0 16px;
+    min-height: 44px;
+  }
+  .install .btn { border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0; }
+  .btn:hover { background: var(--accent); color: var(--accent-ink); }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+  .cta a { font-weight: 500; }
+  .facts {
+    display: flex; flex-wrap: wrap; gap: 8px 22px;
+    list-style: none; padding: 0; margin: 28px 0 0;
+    font: 400 var(--step--1)/1.3 var(--font-mono);
+    color: var(--muted);
+  }
+  .facts b { color: var(--ink); font-weight: 700; }
+
+  /* The ASCII image */
+  .shot { min-width: 0; }
+  .frame {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .frame-bar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    font: 400 0.8rem/1 var(--font-mono);
+    color: var(--muted);
+  }
+  .frame-bar .file { flex: 1 1 10ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shot-dims { white-space: nowrap; }
+  @media (max-width: 520px) { #shot-dims { display: none; } }
+  .chip {
+    font: 700 0.72rem/1 var(--font-mono);
+    letter-spacing: 0.04em;
+    padding: 5px 8px;
+    border-radius: 999px;
+    background: var(--code-bg);
+    color: var(--muted);
+    white-space: nowrap;
+    transition: background-color .2s, color .2s;
+  }
+  .chip.fail { background: var(--accent); color: var(--accent-ink); }
+  .pause {
+    font: 500 0.75rem/1 var(--font-mono);
+    background: none; border: 1px solid var(--line); color: var(--muted);
+    border-radius: 4px; padding: 5px 8px; cursor: pointer;
+  }
+  .pause:hover { color: var(--ink); border-color: var(--ink); }
+  #ascii {
+    margin: 0;
+    padding: 14px 12px;
+    font: 400 var(--ascii-size, 12px)/1 var(--font-mono);
+    color: var(--ink);
+    white-space: pre;
+    overflow: hidden;
+    user-select: none;
+  }
+  #ascii .a { color: var(--accent); font-weight: 700; }
+  #ascii .m { color: var(--muted); }
+  .shot figcaption {
+    margin-top: 12px;
+    font: 400 0.8rem/1.5 var(--font-mono);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .shot figcaption .attr { color: var(--accent); }
+
+  /* ---------- Marquee ---------- */
+  .marquee {
+    border-block: 1px solid var(--line);
+    background: var(--surface);
+    overflow: hidden;
+    font: 400 0.85rem/1 var(--font-mono);
+    color: var(--muted);
+  }
+  .marquee-track { display: flex; width: max-content; animation: slide 80s linear infinite; }
+  .marquee:hover .marquee-track { animation-play-state: paused; }
+  .marquee-track span { padding: 14px 0; white-space: nowrap; }
+  .marquee-track i { font-style: normal; color: var(--accent); }
+  @keyframes slide { to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } }
+
+  /* ---------- Sections ---------- */
+  section.block { padding-block: 88px 8px; }
+  @media (max-width: 640px) { section.block { padding-block: 64px 0; } }
+  .head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 36px; max-width: 64ch; }
+  .head h2 {
+    font-size: var(--step-2); font-weight: 700; line-height: 1.12; letter-spacing: -0.015em;
+    margin: 0; text-wrap: balance;
+  }
+  .head p { margin: 0; color: var(--muted); }
+
+  .stage {
+    display: grid; place-items: center;
+    background-color: var(--surface);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+    background-size: 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .stage img { display: block; height: auto; }
+
+  /* Uses */
+  .uses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 32px; }
+  @media (max-width: 900px) { .uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 580px) { .uses { grid-template-columns: minmax(0, 1fr); } }
+  .use { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .use .stage { height: 150px; padding: 12px; }
+  .dims { display: flex; justify-content: space-between; gap: 12px; }
+  .use h3 { font-size: var(--step-1); line-height: 1.25; margin: 0; }
+  .use p { margin: 0; color: var(--muted); font-size: 0.98rem; }
+  .use code { font-size: 0.9em; color: var(--ink); }
+
+  /* Playground */
+  .pg {
+    display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+    gap: 28px;
+  }
+  @media (max-width: 860px) { .pg { grid-template-columns: minmax(0, 1fr); } }
+  .controls { display: grid; gap: 18px; align-content: start; }
+  .field { display: grid; gap: 7px; }
+  .field label, .field .legend { display: flex; justify-content: space-between; gap: 8px; }
+  .field output { font: 500 0.8rem/1.2 var(--font-mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+  textarea, input[type="text"] {
+    width: 100%;
+    font: 400 1rem/1.45 var(--font-body);
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    resize: vertical;
+  }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+  .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .swatch { display: flex; align-items: center; gap: 10px; font: 400 0.85rem/1 var(--font-mono); color: var(--muted); }
+  .swatch input[type="color"] { width: 36px; height: 30px; border: 1px solid var(--line); border-radius: 4px; padding: 2px; background: var(--surface); cursor: pointer; }
+  .check { display: flex; align-items: center; gap: 10px; font-size: 0.95rem; cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; }
+  .preset {
+    font: 500 0.8rem/1 var(--font-mono);
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  .preset:hover { border-color: var(--ink); }
+  .preset[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+  .preview { display: grid; gap: 14px; min-width: 0; align-content: start; }
+  .preview .stage { min-height: 380px; padding: 28px 20px; overflow: auto; position: relative; }
+  .measure { display: grid; gap: 6px; justify-items: center; max-width: 100%; }
+  .measure .w { font: 500 0.75rem/1 var(--font-mono); color: var(--accent); }
+  .status {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px;
+    font: 400 0.85rem/1.4 var(--font-mono); color: var(--muted);
+  }
+  .status b { color: var(--ink); font-weight: 700; }
+  .status .flag { color: var(--accent); }
+
+  .tabbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .tab {
+    font: 500 0.82rem/1 var(--font-mono);
+    background: none; border: 0; border-bottom: 2px solid transparent;
+    color: var(--muted);
+    padding: 12px 12px 10px;
+    margin-bottom: -1px;
+    cursor: pointer;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .codebox { position: relative; }
+  .codebox pre {
+    margin: 0;
+    background: var(--code-bg);
+    border-radius: 0 0 var(--radius) var(--radius);
+    padding: 16px 18px;
+    font-size: 0.85rem; line-height: 1.6;
+    overflow: auto;
+    max-height: 240px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .tabbar .copy { min-height: 32px; border-radius: 4px; padding: 0 12px; margin-bottom: 6px; flex: none; }
+  .bytes { font: 400 0.8rem/1 var(--font-mono); color: var(--muted); }
+  .codebox pre.ascii-out { line-height: 1.2; white-space: pre; overflow-wrap: normal; max-height: 320px; }
+
+  /* Styles */
+  .styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  @media (max-width: 900px) { .styles { grid-template-columns: minmax(0, 1fr); } }
+  .style-card { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .style-card .stage { height: 230px; padding: 12px; }
+  .style-card h3 { margin: 0; font-size: var(--step-1); }
+  .style-card p { margin: 0; color: var(--muted); }
+  .style-card pre {
+    margin: 0; height: 230px; display: grid; place-items: center;
+    background: var(--code-bg); border-radius: var(--radius);
+    font-size: clamp(0.62rem, 1.05vw, 0.78rem); line-height: 1.2; color: var(--muted);
+    overflow: auto; padding: 12px;
+  }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--surface); width: fit-content; }
+  .seg label { position: relative; cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .seg span { display: block; font: 500 0.82rem/1 var(--font-mono); padding: 8px 14px; border-radius: 999px; color: var(--muted); }
+  .seg input:checked + span { background: var(--ink); color: var(--bg); }
+  .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Fitting */
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; counter-reset: step; }
+  @media (max-width: 820px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+  .step { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .step .stage { height: 190px; }
+  .step h3 { margin: 0; font-size: var(--step-1); display: flex; align-items: baseline; gap: 10px; }
+  .step h3::before {
+    counter-increment: step; content: counter(step);
+    font: 700 0.8rem/1 var(--font-mono);
+    color: var(--accent-ink); background: var(--accent);
+    border-radius: 999px; width: 22px; height: 22px;
+    display: inline-grid; place-items: center;
+    flex: none; transform: translateY(-2px);
+  }
+  .step p { margin: 0; color: var(--muted); }
+  .step .result { font: 400 0.8rem/1.3 var(--font-mono); color: var(--ink); }
+
+  .promises {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0; margin-top: 56px;
+    border-top: 1px solid var(--line);
+    list-style: none; padding: 0;
+  }
+  @media (max-width: 820px) { .promises { grid-template-columns: minmax(0, 1fr); } }
+  .promises li { padding: 20px 24px 20px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+  .promises b { display: block; font-weight: 700; margin-bottom: 4px; }
+  .promises span { color: var(--muted); font-size: 0.98rem; }
+
+  /* Usage */
+  .usage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 40px; align-items: start; }
+  @media (max-width: 900px) { .usage { grid-template-columns: minmax(0, 1fr); } }
+  .usage .notes { display: grid; gap: 18px; }
+  .usage .notes p { margin: 0; color: var(--muted); }
+  .usage .notes p b { color: var(--ink); }
+  .usage .codebox pre { max-height: none; font-size: 0.9rem; }
+  .usage .panel { background: var(--code-bg); border-radius: 0 0 var(--radius) var(--radius); }
+  .tok-c { color: var(--muted); }
+  .tok-s { color: var(--accent); }
+  .tok-k { font-weight: 700; }
+
+  /* API */
+  .tables { display: grid; gap: 40px; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 500 0.75rem/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: var(--code-bg); }
+  td code { font-size: 0.88em; white-space: nowrap; }
+  td:first-child code { color: var(--accent); font-weight: 700; }
+  td.d { color: var(--muted); }
+
+  /* Footer */
+  footer { margin-top: 112px; border-top: 1px solid var(--line); }
+  #wordmark {
+    margin: 0; padding-block: 36px 8px;
+    font: 400 var(--wm-size, 10px)/1 var(--font-mono);
+    color: var(--muted);
+    white-space: pre; overflow: hidden;
+    user-select: none;
+  }
+  #wordmark .a { color: var(--accent); }
+  .foot {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px;
+    padding-block: 20px 40px;
+    font: 400 var(--step--1)/1.4 var(--font-mono);
+    color: var(--muted);
+  }
+  .foot nav { display: flex; gap: 20px; flex-wrap: wrap; }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="nav">
+    <a class="wordmark" href="#top" aria-label="altsvg home"><b>alt</b>svg</a>
+    <ul>
+      <li class="opt"><a href="#uses">Uses</a></li>
+      <li class="opt"><a href="#styles">Styles</a></li>
+      <li><a href="#playground">Playground</a></li>
+      <li><a href="#usage">Docs</a></li>
+      <li class="opt"><a href="#api">API</a></li>
+      <li><a href="https://www.npmjs.com/package/altsvg">npm ↗</a></li>
+    </ul>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <div>
+        <span class="label">SVG placeholders from alt text</span>
+        <h1>The image didn’t load. <em>The alt text did.</em></h1>
+        <p class="lede">altsvg turns an image’s alt text into an SVG <strong>of exactly the same size</strong>, with the text wrapped, fitted and centred. The layout holds, and readers still know what was there.</p>
+        <div class="cta">
+          <div class="install">
+            <code id="install-cmd">npm i altsvg</code>
+            <button class="btn" type="button" data-copy="#install-cmd">Copy</button>
+          </div>
+          <a href="#playground">Try it live ↓</a>
+        </div>
+        <ul class="facts">
+          <li><b>4.7 kB</b> gzipped</li>
+          <li><b>0</b> dependencies</li>
+          <li>Node · browser · CLI</li>
+          <li>Plain or ASCII</li>
+        </ul>
+      </div>
+
+      <figure class="shot" style="margin:0">
+        <div class="frame" role="img" aria-label="Animation: an ASCII picture fails to load and is replaced by a placeholder of the same size showing its alt text.">
+          <div class="frame-bar">
+            <span class="file" id="shot-file">/img/mountains.jpg</span>
+            <span id="shot-dims">400 × 250</span>
+            <span class="chip" id="shot-chip">200 · loaded</span>
+            <button class="pause" type="button" id="shot-pause" aria-pressed="false">Pause</button>
+          </div>
+          <pre id="ascii" aria-hidden="true"></pre>
+        </div>
+        <figcaption id="shot-caption">&lt;img src="/img/mountains.jpg" width="400" height="250" <span class="attr">alt="Mountains at sunrise over a still lake"</span>&gt;</figcaption>
+      </figure>
+    </div>
+  </main>
+</div>
+
+<div class="marquee" aria-hidden="true">
+  <div class="marquee-track" id="marquee"></div>
+</div>
+
+<div class="wrap">
+
+  <section class="block" id="uses" aria-labelledby="uses-h">
+    <div class="head">
+      <span class="label">Where it helps</span>
+      <h2 id="uses-h">Anywhere an image might not show up</h2>
+      <p>Each placeholder below was generated by altsvg at the size shown, using the alt text you would find on that page.</p>
+    </div>
+    <div class="uses">
+      <article class="use">
+        <div class="stage"><img data-ph width="210" height="118" alt="Red running shoe with a white sole, side view"></div>
+        <div class="dims label"><span>Broken images</span><span>210 × 118</span></div>
+        <h3>Catch every image that fails</h3>
+        <p>Call <code>installAltFallback()</code> once. Images that 404, time out or get blocked are swapped for their alt text at the same size, including images added later.</p>
+      </article>
+      <article class="use">
+        <div class="stage"><img data-ph width="240" height="100" alt="Line chart: weekly active users rose from 1,200 to 4,800 between January and June"></div>
+        <div class="dims label"><span>Lite mode</span><span>240 × 100</span></div>
+        <h3>Data-saver and lite pages</h3>
+        <p>Skip image downloads on slow or metered connections and keep a page that still reads well, with nothing jumping around as it loads.</p>
+      </article>
+      <article class="use">
+        <div class="stage"><img data-ph width="160" height="120" alt="Map of the Lisbon metro network"></div>
+        <div class="dims label"><span>Offline</span><span>160 × 120</span></div>
+        <h3>Offline copies and archives</h3>
+        <p>Strip heavy media from saved pages, documentation bundles and archives without collapsing the layout around them.</p>
+      </article>
+      <article class="use">
+        <div class="stage"><img data-ph width="250" height="110" alt="Hero image: the team gathered around a whiteboard"></div>
+        <div class="dims label"><span>Mockups</span><span>250 × 110</span></div>
+        <h3>Placeholders that say what goes there</h3>
+        <p>Exact-size placeholders for wireframes, prototypes and tests, generated locally with no image service in the loop.</p>
+      </article>
+      <article class="use">
+        <div class="stage"><img data-ph width="150" height="100" alt="IMG_2041.jpg"></div>
+        <div class="dims label"><span>Alt text review</span><span>150 × 100</span></div>
+        <h3>See what screen reader users get</h3>
+        <p>Render a page with every image replaced by its alt text. File names, empty alts and vague descriptions stand out immediately.</p>
+      </article>
+      <article class="use">
+        <div class="stage"><img data-ph width="96" height="96" alt="Author portrait"></div>
+        <div class="dims label"><span>Build step</span><span>96 × 96</span></div>
+        <h3>Static sites and pipelines</h3>
+        <p>Run the CLI or <code>replaceImagesWithPlaceholders()</code> over generated HTML to ship an image-free variant of any page.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="block" id="styles" aria-labelledby="styles-h">
+    <div class="head">
+      <span class="label">Two styles</span>
+      <h2 id="styles-h">Plain or printed</h2>
+      <p>Same alt text, same 260 × 200 box. Pick clean type for production pages, or the printed ASCII card from the hero. The ASCII style also comes out as plain text, ready to paste into a terminal, a README or a printout.</p>
+    </div>
+    <div class="styles">
+      <div class="style-card">
+        <div class="stage"><img data-ph width="260" height="200" alt="A red fox crossing a snowy field at dawn"></div>
+        <div class="dims label"><span>style: "plain"</span><span>SVG</span></div>
+        <h3>Plain</h3>
+        <p>Sans-serif text fitted with real font metrics. Quiet enough for any page.</p>
+      </div>
+      <div class="style-card">
+        <div class="stage"><img data-ph data-style="ascii" width="260" height="200" alt="A red fox crossing a snowy field at dawn"></div>
+        <div class="dims label"><span>style: "ascii"</span><span>SVG</span></div>
+        <h3>ASCII</h3>
+        <p>A monospace frame with a label and the pixel size. Each run is pinned to the grid, so it lines up in any monospace font.</p>
+      </div>
+      <div class="style-card">
+        <pre id="style-text" aria-label="ASCII placeholder as plain text"></pre>
+        <div class="dims label"><span>generateAltASCII()</span><span>Text</span></div>
+        <h3>Plain text</h3>
+        <p>The same card as characters. Print it, paste it, or log it when an image fails on the server.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="playground" aria-labelledby="playground-h">
+    <div class="head">
+      <span class="label">Playground</span>
+      <h2 id="playground-h">Size it, break it, copy it</h2>
+      <p>This runs the same 4.7 kB bundle you install. Drag the sliders to watch the text wrap, shrink and finally truncate.</p>
+    </div>
+
+    <div class="pg">
+      <form class="controls" id="pg-form" autocomplete="off">
+        <div class="field">
+          <span class="label">Presets</span>
+          <div class="presets" id="pg-presets"></div>
+        </div>
+        <div class="field">
+          <span class="label" id="pg-style-label">Style</span>
+          <div class="seg" role="radiogroup" aria-labelledby="pg-style-label">
+            <label for="pg-style-plain"><input type="radio" name="pg-style" id="pg-style-plain" value="plain" checked><span>Plain</span></label>
+            <label for="pg-style-ascii"><input type="radio" name="pg-style" id="pg-style-ascii" value="ascii"><span>ASCII</span></label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="pg-alt" class="label">Alt text</label>
+          <textarea id="pg-alt" rows="3">Red running shoe with a white sole, side view</textarea>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="pg-w" class="label"><span>Width</span><output for="pg-w" id="pg-w-out">320</output></label>
+            <input type="range" id="pg-w" min="24" max="720" value="320">
+          </div>
+          <div class="field">
+            <label for="pg-h" class="label"><span>Height</span><output for="pg-h" id="pg-h-out">200</output></label>
+            <input type="range" id="pg-h" min="24" max="480" value="200">
+          </div>
+        </div>
+        <div class="field">
+          <label for="pg-fs" class="label"><span>Preferred font size</span><output for="pg-fs" id="pg-fs-out">14px</output></label>
+          <input type="range" id="pg-fs" min="9" max="32" value="14">
+        </div>
+        <div class="row2">
+          <label class="swatch" for="pg-bg"><input type="color" id="pg-bg" value="#f8f9fa"> background</label>
+          <label class="swatch" for="pg-fg"><input type="color" id="pg-fg" value="#54595d"> text</label>
+        </div>
+        <label class="check" for="pg-border"><input type="checkbox" id="pg-border" checked> Draw the border</label>
+      </form>
+
+      <div class="preview">
+        <div class="stage">
+          <div class="measure">
+            <span class="w" id="pg-dims">320 × 200</span>
+            <img id="pg-img" alt="">
+          </div>
+        </div>
+        <div class="status" id="pg-status" aria-live="polite"></div>
+        <div>
+          <div class="tabbar">
+          <div class="tabs" role="tablist" aria-label="Output format">
+            <button class="tab" role="tab" type="button" id="out-tab-svg" aria-selected="true" aria-controls="out-panel" data-out="svg">SVG</button>
+            <button class="tab" role="tab" type="button" id="out-tab-uri" aria-selected="false" aria-controls="out-panel" data-out="uri">Data URI</button>
+            <button class="tab" role="tab" type="button" id="out-tab-img" aria-selected="false" aria-controls="out-panel" data-out="img">&lt;img&gt; tag</button>
+            <button class="tab" role="tab" type="button" id="out-tab-txt" aria-selected="false" aria-controls="out-panel" data-out="txt">Text</button>
+            <button class="tab" role="tab" type="button" id="out-tab-js" aria-selected="false" aria-controls="out-panel" data-out="js">Code</button>
+          </div>
+          <button class="btn copy" type="button" data-copy="#pg-out">Copy</button>
+          </div>
+          <div class="codebox" id="out-panel" role="tabpanel" aria-labelledby="out-tab-svg">
+            <pre><code id="pg-out"></code></pre>
+          </div>
+        </div>
+        <span class="bytes" id="pg-bytes"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="fitting" aria-labelledby="fit-h">
+    <div class="head">
+      <span class="label">How it fits text</span>
+      <h2 id="fit-h">The text never spills out of the box</h2>
+      <p>Same alt text, three image sizes. altsvg measures each character with real font metrics and works through these steps in order, stopping at the first one that fits.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="stage"><img data-ph data-fit width="300" height="130" alt="Diagram of the water cycle: evaporation from the ocean, condensation into clouds, rain over the mountains and rivers flowing back to the sea"></div>
+        <span class="result label" data-result>300 × 130</span>
+        <h3>Wrap</h3>
+        <p>Break lines between words at the preferred font size. Words wider than the box, like long file names or text without spaces, are split by character.</p>
+      </div>
+      <div class="step">
+        <div class="stage"><img data-ph data-fit width="180" height="90" alt="Diagram of the water cycle: evaporation from the ocean, condensation into clouds, rain over the mountains and rivers flowing back to the sea"></div>
+        <span class="result label" data-result>180 × 90</span>
+        <h3>Shrink</h3>
+        <p>If the wrapped text is too tall, step the font size down one pixel at a time, to 9px by default.</p>
+      </div>
+      <div class="step">
+        <div class="stage"><img data-ph data-fit width="130" height="48" alt="Diagram of the water cycle: evaporation from the ocean, condensation into clouds, rain over the mountains and rivers flowing back to the sea"></div>
+        <span class="result label" data-result>130 × 48</span>
+        <h3>Truncate</h3>
+        <p>Only then cut the last visible line with an ellipsis. Boxes too small to read get a clean frame, with the full text kept in the title.</p>
+      </div>
+    </div>
+
+    <ul class="promises">
+      <li><b>Same size as the image</b><span>Width and height match, so nothing around it moves.</span></li>
+      <li><b>Scales with your CSS</b><span>A viewBox keeps the text in proportion under <code>max-width: 100%</code>.</span></li>
+      <li><b>Accessible</b><span><code>role="img"</code>, <code>aria-label</code> and a <code>&lt;title&gt;</code> on every SVG.</span></li>
+      <li><b>Safe with any input</b><span>Escaped exactly once. Characters that break XML are removed.</span></li>
+      <li><b>Any script</b><span>Splits by grapheme, so emoji, accents and CJK text stay intact.</span></li>
+      <li><b>No DOM required</b><span>Pure string output. Runs in Node, workers, edge runtimes and browsers.</span></li>
+    </ul>
+  </section>
+
+  <section class="block" id="usage" aria-labelledby="usage-h">
+    <div class="usage">
+      <div class="notes">
+        <div class="head" style="margin-bottom:0">
+          <span class="label">Docs</span>
+          <h2 id="usage-h">Five ways in</h2>
+        </div>
+        <p><b>Node and bundlers.</b> Import the functions you need. Every export is a pure function that returns a string.</p>
+        <p><b>Browser.</b> <code>installAltFallback()</code> watches a page and replaces images as they fail. It returns a function that stops watching.</p>
+        <p><b>CDN.</b> One script tag, no build step. Everything is on the <code>AltSVG</code> global.</p>
+        <p><b>CLI.</b> Generate a single placeholder, or rewrite every sized <code>&lt;img&gt;</code> in an HTML file.</p>
+        <p><b>HTML strings.</b> Rewrite server-rendered or static HTML. Width, height, class, style and alt are kept, and <code>srcset</code> is dropped so the original never loads.</p>
+      </div>
+      <div>
+        <div class="tabbar">
+        <div class="tabs" role="tablist" aria-label="Usage examples">
+          <button class="tab" role="tab" type="button" id="use-tab-node" aria-selected="true" aria-controls="use-panel" data-use="node">Node</button>
+          <button class="tab" role="tab" type="button" id="use-tab-browser" aria-selected="false" aria-controls="use-panel" data-use="browser">Browser</button>
+          <button class="tab" role="tab" type="button" id="use-tab-cdn" aria-selected="false" aria-controls="use-panel" data-use="cdn">CDN</button>
+          <button class="tab" role="tab" type="button" id="use-tab-cli" aria-selected="false" aria-controls="use-panel" data-use="cli">CLI</button>
+          <button class="tab" role="tab" type="button" id="use-tab-html" aria-selected="false" aria-controls="use-panel" data-use="html">HTML</button>
+        </div>
+        <button class="btn copy" type="button" data-copy="#use-code">Copy</button>
+        </div>
+        <div class="codebox panel" id="use-panel" role="tabpanel" aria-labelledby="use-tab-node">
+          <pre><code id="use-code"></code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="api" aria-labelledby="api-h">
+    <div class="head">
+      <span class="label">API</span>
+      <h2 id="api-h">Small on purpose</h2>
+    </div>
+    <div class="tables">
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Function</th><th>Returns</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>generateAltSVG(w, h, alt, opts?)</code></td><td><code>string</code></td><td class="d">SVG markup of exactly w × h px. Throws <code>RangeError</code> on a non-positive size.</td></tr>
+            <tr><td><code>generateAltSVGDataURI(w, h, alt, opts?)</code></td><td><code>string</code></td><td class="d">The same SVG as a compact <code>data:image/svg+xml</code> URI for <code>src</code> or CSS.</td></tr>
+            <tr><td><code>generateAltASCII(w, h, alt, opts?)</code></td><td><code>string</code></td><td class="d">The ASCII-style card as plain text, matching what <code>style: "ascii"</code> draws at that pixel size. Empty when the box is too small.</td></tr>
+            <tr><td><code>installAltFallback(root?, opts?)</code></td><td><code>() =&gt; void</code></td><td class="d">Browser only. Replaces images under <code>root</code> that fail to load, now or later.</td></tr>
+            <tr><td><code>replaceImage(img, opts?)</code></td><td><code>void</code></td><td class="d">Browser only. Swap one image for its placeholder right away.</td></tr>
+            <tr><td><code>replaceImagesWithPlaceholders(html, opts?)</code></td><td><code>string</code></td><td class="d">Rewrite every <code>&lt;img&gt;</code> with numeric width and height in an HTML string. Takes <code>svg</code>, <code>filter</code> and <code>className</code>.</td></tr>
+            <tr><td><code>svgToDataURI(svg)</code></td><td><code>string</code></td><td class="d">Encode any SVG string as a data URI.</td></tr>
+            <tr><td><code>layoutText(text, w, h, opts)</code></td><td><code>TextLayout</code></td><td class="d">The fitting step on its own: lines, chosen font size, and whether text was truncated.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Option</th><th>Default</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td><code>fontSize</code></td><td><code>14</code></td><td class="d">Preferred font size in px (12 in the ASCII style).</td></tr>
+            <tr><td><code>minFontSize</code></td><td><code>9</code></td><td class="d">Smallest size tried before truncating.</td></tr>
+            <tr><td><code>lineHeight</code></td><td><code>1.3</code></td><td class="d">Line height as a multiple of font size.</td></tr>
+            <tr><td><code>padding</code></td><td><code>8</code></td><td class="d">Inner padding, capped at 10% of the shorter side.</td></tr>
+            <tr><td><code>fontFamily</code></td><td><code>Arial, Helvetica, …</code></td><td class="d">Font stack. The default matches the built-in metrics.</td></tr>
+            <tr><td><code>background</code></td><td><code>#f8f9fa</code></td><td class="d">Fill colour, or <code>"none"</code> for transparent.</td></tr>
+            <tr><td><code>textColor</code></td><td><code>#54595d</code></td><td class="d">Text colour.</td></tr>
+            <tr><td><code>borderColor</code></td><td><code>#c8ccd1</code></td><td class="d">1px border, or the frame characters in the ASCII style. <code>null</code> for none.</td></tr>
+            <tr><td><code>style</code></td><td><code>"plain"</code></td><td class="d"><code>"ascii"</code> for the printed, monospace card. Falls back to plain when the box is too small for a grid.</td></tr>
+            <tr><td><code>label</code></td><td><code>"alt"</code></td><td class="d">ASCII only: tag in the top border, or <code>null</code>.</td></tr>
+            <tr><td><code>showSize</code></td><td><code>true</code></td><td class="d">ASCII only: pixel size in the bottom border.</td></tr>
+            <tr><td><code>fallbackText</code></td><td><code>Image unavailable</code></td><td class="d">Shown when the alt text is empty.</td></tr>
+            <tr><td><code>defaultWidth / defaultHeight</code></td><td><code>300 / 150</code></td><td class="d">Browser helpers only: size used when an image has no size of its own.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <pre id="wordmark" aria-hidden="true"></pre>
+    <div class="foot">
+      <span>altsvg v1.0.0 · ISC license</span>
+      <nav aria-label="Footer">
+        <a href="https://www.npmjs.com/package/altsvg">npm</a>
+        <a href="#playground">Playground</a>
+        <a href="#usage">Docs</a>
+        <a href="#top">Back to top ↑</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script src="altsvg.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var A = window.AltSVG;
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function css(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function hash(a, b) {
+    var h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // Width of one monospace character per px of font size, measured with the
+  // element's own font so the grid matches what is actually rendered.
+  function charRatio(el) {
+    var probe = document.createElement("span");
+    probe.textContent = "0000000000";
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font-size:20px";
+    el.appendChild(probe);
+    var r = probe.getBoundingClientRect().width / 10 / 20;
+    probe.remove();
+    return r || 0.6;
+  }
+
+  /* ---------- Copy buttons ---------- */
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    var src = document.querySelector(btn.getAttribute("data-copy"));
+    var text = src.textContent;
+    var done = function () {
+      var old = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = old; }, 1400);
+    };
+    var fallback = function () {
+      var range = document.createRange();
+      range.selectNodeContents(src);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      btn.textContent = "Selected";
+      setTimeout(function () { btn.textContent = "Copy"; }, 1400);
+    };
+    try {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } catch (err) {
+      fallback();
+    }
+  });
+
+  /* ---------- Themed placeholders on the page ---------- */
+  function themedOptions() {
+    return { background: css("--surface"), textColor: css("--muted"), borderColor: css("--line") };
+  }
+  function padFor(w, h, p) { return Math.max(0, Math.min(p, w * 0.1, h * 0.1)); }
+  function describe(w, h, alt, fontSize) {
+    var p = padFor(w, h, 8);
+    var text = A.normalizeAltText(alt) || "Image unavailable";
+    return A.layoutText(text, w - 2 * p, h - 2 * p, { fontSize: fontSize || 14, minFontSize: 9, lineHeight: 1.3 });
+  }
+  function renderPagePlaceholders() {
+    var opts = themedOptions();
+    var asciiOpts = { style: "ascii", background: css("--surface"), textColor: css("--accent"), borderColor: css("--muted") };
+    document.querySelectorAll("img[data-ph]").forEach(function (img) {
+      var w = +img.getAttribute("width"), h = +img.getAttribute("height");
+      img.src = A.generateAltSVGDataURI(w, h, img.alt, img.getAttribute("data-style") === "ascii" ? asciiOpts : opts);
+      if (img.hasAttribute("data-fit")) {
+        var l = describe(w, h, img.alt);
+        var out = img.closest(".step").querySelector("[data-result]");
+        out.textContent = w + " × " + h + " · " + l.fontSize + "px · " + l.lines.length + " lines" + (l.truncated ? " · truncated" : "");
+      }
+    });
+  }
+  renderPagePlaceholders();
+  document.getElementById("style-text").textContent = A.generateAltASCII(260, 200, "A red fox crossing a snowy field at dawn");
+  var darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  if (darkQuery.addEventListener) darkQuery.addEventListener("change", function () { renderPagePlaceholders(); });
+  new MutationObserver(function () { renderPagePlaceholders(); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  /* ---------- Marquee ---------- */
+  var ALTS = [
+    "Red running shoe with a white sole, side view",
+    "Line chart: weekly active users rose from 1,200 to 4,800",
+    "Portrait of Ada Lovelace, watercolour, 1840",
+    "Map of the Lisbon metro network",
+    "Screenshot of the checkout page with the coupon field highlighted",
+    "Two otters holding hands while floating on their backs",
+    "Diagram of the water cycle",
+    "Bowl of ramen with a soft-boiled egg and spring onions",
+    "東京タワーと夜景",
+    "Team photo outside the office, summer 2025",
+    "IMG_2041.jpg"
+  ];
+  var marquee = document.getElementById("marquee");
+  var run = ALTS.map(function (a) { return '<i>alt</i>="' + esc(a) + '"'; }).join("   ·   ") + "   ·   ";
+  marquee.innerHTML = "<span>" + run + "</span><span>" + run + "</span>";
+
+  /* ---------- Hero: ASCII image that fails over to its placeholder ---------- */
+  var RAMP = " .:-=+*#%@";
+  function ramp(v) { return RAMP[Math.max(0, Math.min(RAMP.length - 1, Math.floor(v * RAMP.length)))]; }
+
+  // Each scene maps a cell (c, r) in a cols × rows grid at time t to a character.
+  function mountains(c, r, t, cols, rows) {
+    var x = c / cols, y = r / rows, cy = 1 / rows, cx = 1 / cols;
+    var HZ = 0.6;
+    if (y >= HZ) {
+      if (y - HZ < cy) return "_";
+      var k = (y - HZ) / (1 - HZ);
+      if (hash(c * 3 + 1, r * 5 + Math.floor(t * 5)) > 0.86 - k * 0.1) return " ";
+      if (Math.sin(x * 34 + r * 2.3 - t * 2.4) > 0.985) return "~";
+      var mx = x + 0.012 * Math.sin(r * 1.7 - t * 2.2) * (0.6 + k);
+      var my = HZ - (y - HZ) * 1.15;
+      var src = mountainSky(mx, my, t, Math.floor(mx * cols), Math.floor(my * rows), cx, cy);
+      return { "@": "=", "%": "=", "#": "=", "=": "-", "-": ".", "*": "-", "/": "~", "\\": "~", ":": ".", ".": " ", "_": "-" }[src] || " ";
+    }
+    return mountainSky(x, y, t, c, r, cx, cy);
+  }
+  function far(x) { return 0.40 + 0.07 * Math.sin(x * 6.3 + 1.2) + 0.04 * Math.sin(x * 15.1 + 0.3) + 0.015 * Math.sin(x * 43); }
+  function near(x) { return 0.49 + 0.06 * Math.sin(x * 4.4 + 2.4) + 0.025 * Math.sin(x * 19.7 + 1) + 0.01 * Math.sin(x * 57); }
+  function ridge(f, x, cx) {
+    var s = f(x + cx) - f(x - cx);
+    return s > 0.012 ? "\\" : s < -0.012 ? "/" : "-";
+  }
+  function mountainSky(x, y, t, c, r, cx, cy) {
+    var fn = near(x), ff = far(x);
+    if (y >= fn) return y - fn < cy ? ridge(near, x, cx) : hash(c, r) > 0.82 ? "%" : "#";
+    if (y >= ff) return y - ff < cy ? ridge(far, x, cx) : hash(c + 9, r) > 0.7 ? "." : ":";
+    var sx = 0.7, sy = 0.36 - 0.03 * Math.sin(t * 0.35);
+    var dx = (x - sx) * 1.6, dy = y - sy, d = Math.sqrt(dx * dx + dy * dy), R = 0.085;
+    if (d < R) return d < R * 0.6 ? "@" : "%";
+    if (d < R * 2) {
+      var ray = Math.sin(Math.atan2(dy, dx) * 12 + t * 1.2) > 0.55 ? 0.18 : 0;
+      var v = (1 - (d - R) / R) * 0.5 + ray;
+      if (v > 0.12) return ramp(v);
+    }
+    var clouds = [[0.1, 0.16, 0.16, 0.035, 0.018], [0.55, 0.1, 0.12, 0.028, 0.012], [0.85, 0.24, 0.1, 0.025, 0.022]];
+    for (var i = 0; i < clouds.length; i++) {
+      var k = clouds[i];
+      var ccx = ((k[0] + t * k[4]) % 1.3) - 0.15;
+      var e = Math.pow((x - ccx) / k[2], 2) + Math.pow((y - k[1]) / k[3], 2);
+      if (e < 1) return e < 0.4 ? "=" : "-";
+    }
+    if (hash(c, r) > 0.988) return ".";
+    return " ";
+  }
+
+  function waves(c, r, t, cols, rows) {
+    var x = c / cols, y = r / rows, cy = 1 / rows;
+    var HZ = 0.42, mx = 0.26;
+    if (y < HZ) {
+      var dx = (x - mx) * 1.6, dy = y - 0.17, d = Math.sqrt(dx * dx + dy * dy), R = 0.06;
+      if (d < R) return d < R * 0.7 ? "@" : "O";
+      if (d < R * 1.7) return hash(c, r) > 0.5 ? ":" : ".";
+      var h = hash(c, r);
+      if (h > 0.982) { var tw = Math.sin(t * 2.4 + h * 80); return tw > 0.4 ? "*" : tw > -0.3 ? "+" : "."; }
+      if (h > 0.972) return ".";
+      return " ";
+    }
+    if (y - HZ < cy) return "-";
+    var shore = 0.83 + 0.03 * Math.sin(t * 0.9 + x * 5) + 0.012 * Math.sin(t * 1.7 + x * 13);
+    if (y > shore + 0.04) { var s = hash(c, r); return s > 0.7 ? "." : s > 0.6 ? ":" : " "; }
+    if (y > shore) return hash(c, r + Math.floor(t * 6)) > 0.45 ? "*" : "o";
+    var k = (y - HZ) / (1 - HZ);
+    var w = 0.012 + 0.07 * k;
+    if (Math.abs(x - mx) < w && hash(c * 7, r * 3 + Math.floor(t * 8)) > 0.35) return k < 0.4 ? "=" : "-";
+    var v = Math.sin(x * (12 + 46 * (1 - k)) - t * (1.4 + 1.4 * k) + r * 2.1);
+    if (v > 0.9 - 0.25 * k) return "~";
+    if (v > 0.55 - 0.2 * k) return "-";
+    return " ";
+  }
+
+  var CACTUS = [
+    "    _    ",
+    "   | |   ",
+    "_  | |   ",
+    "|| | |  _",
+    "||_| | ||",
+    " \\__ |_//",
+    "    | |  ",
+    "    | |  "
+  ];
+  function dune1(x) { return 0.66 + 0.05 * Math.sin(x * 4.5 + 0.8) + 0.02 * Math.sin(x * 12 + 2); }
+  function dune2(x) { return 0.8 + 0.06 * Math.sin(x * 3.2 + 2.2) + 0.015 * Math.sin(x * 9); }
+  function desert(c, r, t, cols, rows) {
+    var x = c / cols, y = r / rows, cx = 1 / cols, cy = 1 / rows;
+    // Saguaro sprite standing on the near dune
+    var cc = Math.round(cols * 0.72), base = Math.floor(dune2(cc / cols) * rows) + 1;
+    var sr = r - (base - CACTUS.length), sc = c - (cc - 4);
+    if (sr >= 0 && sr < CACTUS.length && sc >= 0 && sc < CACTUS[0].length && CACTUS[sr][sc] !== " ") return CACTUS[sr][sc];
+    var f2 = dune2(x), f1 = dune1(x);
+    if (y >= f2) {
+      if (y - f2 < cy) return "_";
+      return dune2(x + cx) > dune2(x - cx) ? (hash(c, r) > 0.4 ? ":" : ".") : (hash(c, r) > 0.3 ? "=" : "-");
+    }
+    if (y >= f1) {
+      if (y - f1 < cy) return ".";
+      return hash(c, r) > 0.55 ? "." : " ";
+    }
+    // Shooting star every 3.6 s
+    var p = (t % 3.6) / 1.1;
+    if (p < 1) {
+      var hx = 0.12 + 0.6 * p, hy = 0.08 + 0.2 * p;
+      var ax = -0.6 * 1.6, ay = -0.2, al = Math.sqrt(ax * ax + ay * ay);
+      ax /= al; ay /= al;
+      var px = (x - hx) * 1.6, py = y - hy;
+      var along = px * ax + py * ay, perp = Math.abs(px * ay - py * ax);
+      if (along > -0.01 && along < 0.22 && perp < cy * 0.55) {
+        return along < 0.015 ? "*" : along < 0.07 ? "=" : along < 0.14 ? "-" : ".";
+      }
+    }
+    var band = Math.abs(y - (0.12 + 0.38 * x));
+    var h = hash(c, r);
+    if (h > 0.976) { var tw = Math.sin(t * 2 + h * 90); return tw > 0.5 ? "*" : tw > -0.2 ? "+" : "."; }
+    if (band < 0.09 && h > 0.78) return h > 0.93 ? ":" : ".";
+    return " ";
+  }
+
+  var SCENES = [
+    { draw: mountains, file: "/img/mountains.jpg", alt: "Mountains at sunrise over a still lake", error: "404" },
+    { draw: waves, file: "/img/night-beach.jpg", alt: "Waves rolling onto a beach under a full moon", error: "timeout" },
+    { draw: desert, file: "/img/desert.jpg", alt: "A shooting star over desert dunes and a saguaro cactus", error: "offline" }
+  ];
+
+  function placeholderGrid(cols, rows, alt) {
+    var g = [], acc = [];
+    for (var r = 0; r < rows; r++) {
+      var row = [], ar = [];
+      for (var c = 0; c < cols; c++) {
+        var edgeR = r === 0 || r === rows - 1, edgeC = c === 0 || c === cols - 1;
+        row.push(edgeR && edgeC ? "+" : edgeR ? "-" : edgeC ? "|" : " ");
+        ar.push(edgeR || edgeC ? 2 : 0);
+      }
+      g.push(row); acc.push(ar);
+    }
+    var tag = "[ altsvg ]";
+    for (var i = 0; i < tag.length && i + 3 < cols - 1; i++) { g[0][i + 3] = tag[i]; acc[0][i + 3] = 2; }
+    var dims = " 400x250 ";
+    for (var j = 0; j < dims.length; j++) { var cc = cols - 3 - dims.length + j; if (cc > 0) { g[rows - 1][cc] = dims[j]; acc[rows - 1][cc] = 2; } }
+    var lines = A.wrapText(alt, Math.max(8, cols - 12), function (s) { return s.length; });
+    var start = Math.floor((rows - lines.length) / 2);
+    lines.forEach(function (line, li) {
+      var c0 = Math.floor((cols - line.length) / 2);
+      for (var k = 0; k < line.length; k++) { g[start + li][c0 + k] = line[k]; acc[start + li][c0 + k] = 1; }
+    });
+    return { g: g, acc: acc };
+  }
+
+  var pre = document.getElementById("ascii");
+  var chip = document.getElementById("shot-chip");
+  var fileEl = document.getElementById("shot-file");
+  var caption = document.getElementById("shot-caption");
+  var pauseBtn = document.getElementById("shot-pause");
+  var cols = 72, rows = 27;
+
+  function sizeGrid() {
+    var box = pre.parentElement.clientWidth - 24;
+    var ratio = charRatio(pre); // char width per px of font size
+    var target = box < 420 ? 52 : box < 560 ? 64 : 76;
+    var size = Math.max(6, Math.min(13, box / (target * ratio)));
+    pre.style.setProperty("--ascii-size", size.toFixed(2) + "px");
+    cols = Math.max(36, Math.floor(box / (size * ratio)));
+    // 400 × 250 image; a cell is ratio wide and 1 tall in font-size units.
+    rows = Math.max(14, Math.round(cols * ratio * (250 / 400)));
+  }
+
+  // Phase timings in seconds
+  var T_IMAGE = 5.2, T_GLITCH = 0.55, T_OUT = 0.9, T_HOLD = 3.4, T_IN = 0.9;
+  var CYCLE = T_IMAGE + T_GLITCH + T_OUT + T_HOLD + T_IN;
+  var clock = 0, last = 0, running = true, visible = true, paused = false, lastDraw = 0;
+  var shownState = "";
+
+  function setState(scene, failed) {
+    var key = scene.file + failed;
+    if (key === shownState) return;
+    shownState = key;
+    fileEl.textContent = scene.file;
+    chip.textContent = failed ? scene.error + " → placeholder" : "200 loaded";
+    chip.classList.toggle("fail", failed);
+    caption.innerHTML = "&lt;img src=\"" + esc(scene.file) + "\" width=\"400\" height=\"250\" <span class=\"attr\">alt=\"" + esc(scene.alt) + "\"</span>&gt;";
+  }
+
+  function imageGrid(scene, t) {
+    var g = [];
+    for (var r = 0; r < rows; r++) {
+      var row = [];
+      for (var c = 0; c < cols; c++) row.push(scene.draw(c, r, t, cols, rows));
+      g.push(row);
+    }
+    return g;
+  }
+
+  var NOISE = "/\\|#%@*+=";
+  function glitch(g, t, amount) {
+    var f = Math.floor(t * 24);
+    return g.map(function (row, r) {
+      var shift = hash(r, f) > 1 - amount * 0.6 ? Math.floor((hash(r + 99, f) - 0.5) * 10) : 0;
+      return row.map(function (ch, c) {
+        var src = row[(c - shift + cols) % cols];
+        return hash(c * 13 + f, r * 7) < amount * 0.22 ? NOISE[Math.floor(hash(c, r + f) * NOISE.length)] : src;
+      });
+    });
+  }
+
+  function blend(from, to, toAcc, p, f) {
+    var out = [], acc = [];
+    for (var r = 0; r < rows; r++) {
+      var row = [], ar = [];
+      for (var c = 0; c < cols; c++) {
+        var h = hash(c * 7 + 3, r * 13 + 1);
+        if (h < p - 0.07) { row.push(to[r][c]); ar.push(toAcc ? toAcc[r][c] : 0); }
+        else if (h < p + 0.07) { row.push(NOISE[Math.floor(hash(c + f, r) * NOISE.length)]); ar.push(0); }
+        else { row.push(from[r][c]); ar.push(0); }
+      }
+      out.push(row); acc.push(ar);
+    }
+    return { g: out, acc: acc };
+  }
+
+  function paint(g, acc) {
+    var html = "";
+    for (var r = 0; r < g.length; r++) {
+      var cur = 0, seg = "";
+      for (var c = 0; c < g[r].length; c++) {
+        var a = acc ? acc[r][c] : 0;
+        if (a !== cur) {
+          html += cur ? '<span class="' + (cur === 1 ? "a" : "m") + '">' + esc(seg) + "</span>" : esc(seg);
+          seg = ""; cur = a;
+        }
+        seg += g[r][c];
+      }
+      html += cur ? '<span class="' + (cur === 1 ? "a" : "m") + '">' + esc(seg) + "</span>" : esc(seg);
+      if (r < g.length - 1) html += "\n";
+    }
+    pre.innerHTML = html;
+  }
+
+  function ease(p) { return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; }
+
+  function frame(time) {
+    var cycleIndex = Math.floor(time / CYCLE);
+    var scene = SCENES[cycleIndex % SCENES.length];
+    var next = SCENES[(cycleIndex + 1) % SCENES.length];
+    var u = time - cycleIndex * CYCLE;
+    var f = Math.floor(time * 24);
+    var ph;
+
+    if (u < T_IMAGE) {
+      setState(scene, false);
+      paint(imageGrid(scene, time));
+    } else if ((u -= T_IMAGE) < T_GLITCH) {
+      setState(scene, true);
+      paint(glitch(imageGrid(scene, time), time, u / T_GLITCH));
+    } else if ((u -= T_GLITCH) < T_OUT) {
+      setState(scene, true);
+      ph = placeholderGrid(cols, rows, scene.alt);
+      var b = blend(glitch(imageGrid(scene, time), time, 1), ph.g, ph.acc, ease(u / T_OUT), f);
+      paint(b.g, b.acc);
+    } else if ((u -= T_OUT) < T_HOLD) {
+      setState(scene, true);
+      ph = placeholderGrid(cols, rows, scene.alt);
+      paint(ph.g, ph.acc);
+    } else {
+      u -= T_HOLD;
+      ph = placeholderGrid(cols, rows, scene.alt);
+      setState(u / T_IN > 0.5 ? next : scene, u / T_IN <= 0.5);
+      var nextT = (cycleIndex + 1) * CYCLE;
+      var b2 = blend(ph.g, imageGrid(next, nextT), null, ease(u / T_IN), f);
+      // Keep the alt text highlighted until it dissolves
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) if (b2.g[r][c] === ph.g[r][c] && ph.acc[r][c]) b2.acc[r][c] = ph.acc[r][c];
+      paint(b2.g, b2.acc);
+    }
+  }
+
+  function loop(now) {
+    if (!running) return;
+    var dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+    last = now;
+    if (!paused && visible) {
+      clock += dt;
+      if (now - lastDraw > 40) { frame(clock); lastDraw = now; }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function start() {
+    sizeGrid();
+    if (reduceMotion) {
+      // No motion: show the image, then its placeholder, switching slowly without transitions.
+      var i = 0;
+      var show = function () {
+        var scene = SCENES[Math.floor(i / 2) % SCENES.length];
+        var failed = i % 2 === 1;
+        setState(scene, failed);
+        if (failed) { var ph = placeholderGrid(cols, rows, scene.alt); paint(ph.g, ph.acc); }
+        else paint(imageGrid(scene, 0));
+        i++;
+      };
+      show();
+      var timer = setInterval(function () { if (!paused) show(); }, 6000);
+      pauseBtn.addEventListener("click", function () {
+        paused = !paused;
+        pauseBtn.textContent = paused ? "Play" : "Pause";
+        pauseBtn.setAttribute("aria-pressed", String(paused));
+      });
+      return;
+    }
+    frame(0);
+    requestAnimationFrame(loop);
+    pauseBtn.addEventListener("click", function () {
+      paused = !paused;
+      pauseBtn.textContent = paused ? "Play" : "Pause";
+      pauseBtn.setAttribute("aria-pressed", String(paused));
+    });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) { visible = entries[0].isIntersecting; }).observe(pre);
+    }
+    document.addEventListener("visibilitychange", function () { last = 0; });
+  }
+
+  var resizeTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { sizeGrid(); frame(clock); sizeWordmark(); }, 120);
+  });
+
+  /* ---------- Playground ---------- */
+  var PRESETS = [
+    { name: "Product photo", w: 320, h: 200, fs: 14, alt: "Red running shoe with a white sole, side view" },
+    { name: "Avatar", w: 64, h: 64, fs: 14, alt: "Profile photo of Priya Natarajan" },
+    { name: "Chart", w: 480, h: 160, fs: 15, alt: "Line chart: weekly active users rose from 1,200 in January to 4,800 in June" },
+    { name: "Long caption", w: 260, h: 140, fs: 14, alt: "Diagram of the water cycle: evaporation from the ocean, condensation into clouds, rain over the mountains and rivers flowing back to the sea" },
+    { name: "日本語", w: 240, h: 120, fs: 16, alt: "東京タワーと夜景、港区芝公園から撮影" },
+    { name: "Bad alt", w: 300, h: 180, fs: 14, alt: "IMG_2041.jpg" }
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var pg = { alt: $("pg-alt"), w: $("pg-w"), h: $("pg-h"), fs: $("pg-fs"), bg: $("pg-bg"), fg: $("pg-fg"), border: $("pg-border") };
+  function pgStyle() { return $("pg-style-ascii").checked ? "ascii" : "plain"; }
+  var outMode = "svg";
+  var presetBox = $("pg-presets");
+  PRESETS.forEach(function (p, i) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "preset"; b.textContent = p.name;
+    b.setAttribute("aria-pressed", i === 0 ? "true" : "false");
+    b.addEventListener("click", function () {
+      pg.alt.value = p.alt; pg.w.value = p.w; pg.h.value = p.h; pg.fs.value = p.fs;
+      presetBox.querySelectorAll(".preset").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      updatePlayground();
+    });
+    presetBox.appendChild(b);
+  });
+
+  function hl(code, lang) {
+    var out = esc(code);
+    if (lang === "sh") return out.replace(/^(#.*)$/gm, '<span class="tok-c">$1</span>').replace(/(&quot;[^&]*?&quot;)/g, '<span class="tok-s">$1</span>');
+    return out
+      .replace(/(\/\/[^\n]*)/g, '<span class="tok-c">$1</span>')
+      .replace(/(&quot;(?:(?!&quot;).)*&quot;)/g, '<span class="tok-s">$1</span>')
+      .replace(/\b(import|from|const|new|function|return)\b/g, '<span class="tok-k">$1</span>');
+  }
+
+  function fitNote(fontSize, truncated, preferred) {
+    if (truncated) return '<span class="flag">shrunk to ' + fontSize + "px, then truncated</span>";
+    if (fontSize < preferred) return '<span class="flag">shrunk from ' + preferred + "px to fit</span>";
+    return "fits at the preferred size";
+  }
+  function statusLine(w, h, alt, fs, style) {
+    if (style === "ascii") {
+      var grid = A.layoutAscii(w, h, A.normalizeAltText(alt) || "Image unavailable", { fontSize: fs });
+      if (grid) {
+        return "<span><b>" + grid.cols + " × " + grid.rows + "</b> grid · <b>" + grid.fontSize + "px</b></span><span>" + fitNote(grid.fontSize, grid.truncated, fs) + "</span>";
+      }
+    }
+    var l = describe(w, h, alt, fs);
+    var note = style === "ascii"
+      ? '<span class="flag">too small for an ASCII grid, so it is drawn in the plain style</span>'
+      : !l.lines.length
+        ? '<span class="flag">too small for text: plain box, alt kept in &lt;title&gt;</span>'
+        : fitNote(l.fontSize, l.truncated, fs);
+    return "<span><b>" + l.fontSize + "px</b> · <b>" + l.lines.length + "</b> line" + (l.lines.length === 1 ? "" : "s") + "</span><span>" + note + "</span>";
+  }
+
+  function updatePlayground() {
+    var w = +pg.w.value, h = +pg.h.value, fs = +pg.fs.value, alt = pg.alt.value, style = pgStyle();
+    var opts = { style: style, fontSize: fs, background: pg.bg.value, textColor: pg.fg.value };
+    if (!pg.border.checked) opts.borderColor = null;
+    var svg = A.generateAltSVG(w, h, alt, opts);
+    var uri = A.svgToDataURI(svg);
+    var img = $("pg-img");
+    img.src = uri; img.width = w; img.height = h; img.alt = alt;
+    $("pg-w-out").textContent = w; $("pg-h-out").textContent = h; $("pg-fs-out").textContent = fs + "px";
+    $("pg-dims").textContent = w + " × " + h;
+
+    $("pg-status").innerHTML = statusLine(w, h, alt, fs, style);
+
+    var optsCode = [];
+    if (style === "ascii") optsCode.push('style: "ascii"');
+    if (fs !== (style === "ascii" ? 12 : 14)) optsCode.push("fontSize: " + fs);
+    if (pg.bg.value !== "#f8f9fa") optsCode.push('background: "' + pg.bg.value + '"');
+    if (pg.fg.value !== "#54595d") optsCode.push('textColor: "' + pg.fg.value + '"');
+    if (!pg.border.checked) optsCode.push("borderColor: null");
+    var text, lang = "js";
+    if (outMode === "svg") { text = svg; lang = "xml"; }
+    else if (outMode === "uri") { text = uri; lang = "xml"; }
+    else if (outMode === "txt") {
+      text = A.generateAltASCII(w, h, alt, opts) || "Too small for an ASCII grid at " + w + " × " + h + ". Try a larger size or a smaller font.";
+      lang = "xml";
+    }
+    else if (outMode === "img") { text = '<img src="' + uri + '" width="' + w + '" height="' + h + '" alt="' + alt.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '">'; lang = "xml"; }
+    else {
+      var call = "(" + w + ", " + h + ", " + JSON.stringify(alt) + (optsCode.length ? ", {\n  " + optsCode.join(",\n  ") + "\n}" : "") + ");";
+      text = 'import { ' + (style === "ascii" ? "generateAltSVG, generateAltASCII" : "generateAltSVG") + ' } from "altsvg";\n\nconst svg = generateAltSVG' + call + (style === "ascii" ? "\n\n// The same card as plain text\nconst text = generateAltASCII" + call : "");
+    }
+    $("pg-out").innerHTML = lang === "xml" ? esc(text) : hl(text, lang);
+    $("pg-out").parentElement.classList.toggle("ascii-out", outMode === "txt");
+    $("pg-bytes").textContent = "SVG " + new Blob([svg]).size.toLocaleString() + " bytes · data URI " + uri.length.toLocaleString() + " characters";
+  }
+
+  ["input", "change"].forEach(function (ev) {
+    $("pg-form").addEventListener(ev, function (e) {
+      if (e.target === pg.alt || e.target === pg.w || e.target === pg.h || e.target === pg.fs) {
+        presetBox.querySelectorAll(".preset").forEach(function (o) {
+          var p = PRESETS.find(function (x) { return x.name === o.textContent; });
+          o.setAttribute("aria-pressed", String(p.alt === pg.alt.value && p.w === +pg.w.value && p.h === +pg.h.value && p.fs === +pg.fs.value));
+        });
+      }
+      updatePlayground();
+    });
+  });
+  $("pg-form").addEventListener("submit", function (e) { e.preventDefault(); });
+  ["pg-style-plain", "pg-style-ascii"].forEach(function (id) {
+    $(id).addEventListener("change", function () {
+      var ascii = pgStyle() === "ascii";
+      if (ascii && pg.fs.value === "14") pg.fs.value = "12";
+      if (!ascii && pg.fs.value === "12") pg.fs.value = "14";
+      updatePlayground();
+    });
+  });
+
+  function wireTabs(selector, attr, onSelect) {
+    var tabs = document.querySelectorAll(selector);
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        tabs.forEach(function (t) { t.setAttribute("aria-selected", String(t === tab)); });
+        document.getElementById(tab.getAttribute("aria-controls")).setAttribute("aria-labelledby", tab.id);
+        onSelect(tab.getAttribute(attr));
+      });
+      tab.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        var list = Array.prototype.slice.call(tabs);
+        var i = list.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1);
+        var target = list[(i + list.length) % list.length];
+        target.focus(); target.click();
+      });
+    });
+  }
+  wireTabs("[data-out]", "data-out", function (mode) { outMode = mode; updatePlayground(); });
+  updatePlayground();
+
+  /* ---------- Usage examples ---------- */
+  var USAGE = {
+    node: ["js",
+      'import { generateAltSVG, generateAltSVGDataURI, generateAltASCII } from "altsvg";\n\n' +
+      '// SVG markup, exactly 400 × 250\n' +
+      'const svg = generateAltSVG(400, 250, "Mountains at sunrise over a still lake");\n\n' +
+      '// Or a data URI for <img src> and CSS backgrounds\n' +
+      'const src = generateAltSVGDataURI(400, 250, "Mountains at sunrise over a still lake", {\n' +
+      '  background: "none",\n' +
+      '  borderColor: null,\n' +
+      '});\n\n' +
+      '// The printed ASCII card, as SVG or as plain text\n' +
+      'const card = generateAltSVG(400, 250, "Mountains at sunrise", { style: "ascii" });\n' +
+      'console.log(generateAltASCII(400, 250, "Mountains at sunrise"));'],
+    browser: ["js",
+      'import { installAltFallback } from "altsvg";\n\n' +
+      '// Replace every image that fails to load, now or later\n' +
+      'const stop = installAltFallback(document, {\n' +
+      '  defaultWidth: 320,  // for images without a size of their own\n' +
+      '  defaultHeight: 180,\n' +
+      '});\n\n' +
+      '// Later, if you need to\n' +
+      'stop();'],
+    cdn: ["xml",
+      '<script src="https://cdn.jsdelivr.net/npm/altsvg@1.0.0/dist/altsvg.min.js"><\/script>\n' +
+      '<script>\n' +
+      '  AltSVG.installAltFallback();\n' +
+      '<\/script>'],
+    cli: ["sh",
+      '# One placeholder\n' +
+      'npx altsvg 400 250 "Mountains at sunrise" -o placeholder.svg\n\n' +
+      '# The printed ASCII card, as SVG or as text in your terminal\n' +
+      'npx altsvg 400 250 "Mountains at sunrise" --ascii -o card.svg\n' +
+      'npx altsvg 400 250 "Mountains at sunrise" --text --label hero.jpg\n\n' +
+      '# As a data URI\n' +
+      'npx altsvg 120 80 "A red fox" --data-uri\n\n' +
+      '# Rewrite every sized <img> in a file (or stdin with -)\n' +
+      'npx altsvg --html page.html -o page.lite.html\n\n' +
+      '# All options\n' +
+      'npx altsvg --help'],
+    html: ["js",
+      'import { replaceImagesWithPlaceholders } from "altsvg";\n\n' +
+      'const lite = replaceImagesWithPlaceholders(html, {\n' +
+      '  // Keep small icons as real images\n' +
+      '  filter: (img) => Number(img.width) >= 48,\n' +
+      '  svg: { background: "#f4f4f5" },\n' +
+      '});']
+  };
+  function showUsage(key) {
+    var u = USAGE[key];
+    $("use-code").innerHTML = u[0] === "xml" ? esc(u[1]) : hl(u[1], u[0]);
+  }
+  wireTabs("[data-use]", "data-use", showUsage);
+  showUsage("node");
+
+  /* ---------- Footer: ASCII wordmark with a light sweep ---------- */
+  var wm = document.getElementById("wordmark");
+  var wmCols = 100, wmRows = 14, wmMask = null;
+  var WM_RAMP = " .:-=+*#%@";
+  function sizeWordmark() {
+    var box = wm.parentElement.clientWidth;
+    var ratio = charRatio(wm);
+    var target = box < 500 ? 60 : 110;
+    var size = Math.max(5, Math.min(11, box / (target * ratio)));
+    wm.style.setProperty("--wm-size", size.toFixed(2) + "px");
+    wmCols = Math.floor(box / (size * ratio));
+    wmRows = Math.max(8, Math.round(wmCols * ratio * 0.2));
+    // Rasterise the word on a canvas and sample one pixel per cell.
+    var cw = 6, ch = Math.round(cw / ratio);
+    var cv = document.createElement("canvas");
+    cv.width = wmCols * cw; cv.height = wmRows * ch;
+    var ctx = cv.getContext("2d");
+    ctx.fillStyle = "#000";
+    var fsz = cv.height * 0.95;
+    ctx.font = "800 " + fsz + "px " + css("--font-body");
+    var mw = ctx.measureText("altsvg").width;
+    if (mw > cv.width * 0.98) { fsz *= (cv.width * 0.98) / mw; ctx.font = "800 " + fsz + "px " + css("--font-body"); mw = ctx.measureText("altsvg").width; }
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("altsvg", 0, cv.height * 0.78);
+    var altW = ctx.measureText("alt").width;
+    var data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+    wmMask = [];
+    for (var r = 0; r < wmRows; r++) {
+      var row = [];
+      for (var c = 0; c < wmCols; c++) {
+        var sum = 0;
+        for (var sy = 0; sy < 3; sy++) for (var sx = 0; sx < 3; sx++) {
+          var px = Math.floor(c * cw + (sx + 0.5) * cw / 3), py = Math.floor(r * ch + (sy + 0.5) * ch / 3);
+          sum += data[(py * cv.width + px) * 4 + 3] / 255;
+        }
+        row.push({ v: sum / 9, alt: c * cw < altW });
+      }
+      wmMask.push(row);
+    }
+    drawWordmark(0);
+  }
+  function drawWordmark(t) {
+    if (!wmMask) return;
+    var html = "";
+    for (var r = 0; r < wmRows; r++) {
+      var cur = false, seg = "";
+      for (var c = 0; c < wmCols; c++) {
+        var cell = wmMask[r][c], ch = " ";
+        if (cell.v > 0.05) {
+          var sweep = 0.5 + 0.5 * Math.sin(c * 0.12 + r * 0.25 - t * 2.2);
+          ch = WM_RAMP[Math.min(WM_RAMP.length - 1, Math.max(1, Math.floor(cell.v * (0.35 + 0.65 * sweep) * WM_RAMP.length)))];
+        } else if (hash(c, r + Math.floor(t * 2)) > 0.995) ch = ".";
+        var a = cell.alt && ch !== " " && cell.v > 0.05;
+        if (a !== cur) { html += cur ? '<span class="a">' + esc(seg) + "</span>" : esc(seg); seg = ""; cur = a; }
+        seg += ch;
+      }
+      html += cur ? '<span class="a">' + esc(seg) + "</span>" : esc(seg);
+      if (r < wmRows - 1) html += "\n";
+    }
+    wm.innerHTML = html;
+  }
+  var wmVisible = false, wmLast = 0, wmClock = 0, wmPrev = 0;
+  function wmLoop(now) {
+    var dt = wmPrev ? Math.min(0.1, (now - wmPrev) / 1000) : 0;
+    wmPrev = now;
+    if (wmVisible) {
+      wmClock += dt;
+      if (now - wmLast > 60) { drawWordmark(wmClock); wmLast = now; }
+    }
+    requestAnimationFrame(wmLoop);
+  }
+
+  // Wait for the two faces the ASCII grids are measured with, but never longer than 2.5 s.
+  var fontsReady = Promise.race([
+    document.fonts && document.fonts.load
+      ? Promise.all([
+          document.fonts.load('400 20px "Atkinson Hyperlegible Mono"'),
+          document.fonts.load('800 20px "Atkinson Hyperlegible Next"')
+        ])
+      : Promise.resolve(),
+    new Promise(function (resolve) { setTimeout(resolve, 2500); })
+  ]).catch(function () {});
+  fontsReady.then(function () {
+    start();
+    sizeWordmark();
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener("loadingdone", function () { sizeGrid(); sizeWordmark(); frame(clock); });
+    }
+    if (!reduceMotion) {
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver(function (e) { wmVisible = e[0].isIntersecting; }).observe(wm);
+      } else wmVisible = true;
+      requestAnimationFrame(wmLoop);
+    }
+  });
+})();
+</script>
+</body>
+</html>
