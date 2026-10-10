@@ -20,11 +20,11 @@
   "license": "ISC",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kunalsiyag/altsvg.git"
+    "url": "git+https://github.com/KunalSiyag/altsvg.git"
   },
-  "homepage": "https://github.com/kunalsiyag/altsvg#readme",
+  "homepage": "https://github.com/KunalSiyag/altsvg#readme",
   "bugs": {
-    "url": "https://github.com/kunalsiyag/altsvg/issues"
+    "url": "https://github.com/KunalSiyag/altsvg/issues"
   },
   "type": "commonjs",
   "main": "dist/index.js",
